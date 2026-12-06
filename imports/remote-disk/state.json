@@ -1,0 +1,59 @@
+{
+  "segments": [
+    {
+      "camera_id": "camR01",
+      "segment_no": 1,
+      "zone": 0,
+      "offset": 0,
+      "length": 83,
+      "sha256": "508caf620a11a4cfa7ea756da682333184a6c8c5319acbc87c83cc75fd31fae2",
+      "status": "registered",
+      "write_id": "remote-camR01-1",
+      "updated_at": 0
+    },
+    {
+      "camera_id": "camR01",
+      "segment_no": 2,
+      "zone": 0,
+      "offset": 83,
+      "length": 147,
+      "sha256": "2bcf2c7e1d1d49e2eb38586965a766a8d2cccc10b1081b833e8d4e5ed4fcb377",
+      "status": "registered",
+      "write_id": "remote-camR01-2",
+      "updated_at": 0
+    },
+    {
+      "camera_id": "camR02",
+      "segment_no": 1,
+      "zone": 0,
+      "offset": 230,
+      "length": 115,
+      "sha256": "30eb6f1c49ff2a5c223396a2b9d067c46d52d50418255a3921e883e8c0527a15",
+      "status": "registered",
+      "write_id": "remote-camR02-1",
+      "updated_at": 0
+    },
+    {
+      "camera_id": "camR03",
+      "segment_no": 1,
+      "zone": 1,
+      "offset": 0,
+      "length": 219,
+      "sha256": "d31678fe393b4473154f1eabcfdfc0df9ad45e0017d9691a6a5a8e8a27bd573e",
+      "status": "registered",
+      "write_id": "remote-camR03-1",
+      "updated_at": 0
+    },
+    {
+      "camera_id": "camR03",
+      "segment_no": 2,
+      "zone": 1,
+      "offset": 219,
+      "length": 169,
+      "sha256": "6cd3dfeb8b3e5e8062177e1c90681992c33ec142b5bebeb1ea7cb67e52ade2ed",
+      "status": "registered",
+      "write_id": "remote-camR03-2",
+      "updated_at": 0
+    }
+  ]
+}

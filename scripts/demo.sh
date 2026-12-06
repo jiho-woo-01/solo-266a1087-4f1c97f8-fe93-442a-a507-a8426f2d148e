@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # 命令行演示脚本（联调页之外的对照）：乱序回执、丢回执->待核实、重启重传补登记。
 # 用法：先启动服务（docker compose up 或 python -m app.main），再执行 ./scripts/demo.sh
+# 可选：IMPORT_DIR 已挂载时，脚本末尾追加外站接入演示（export DEMO_IMPORT=1 开启）。
 set -euo pipefail
 BASE="${BASE:-http://127.0.0.1:8000}"
 TMP="$(mktemp -d)"
@@ -46,3 +47,23 @@ curl -s -o /dev/null -w 'conflict upload http=%{http_code}\n' -F camera_id=camA 
 say "7) 按号取回 camA/1 校验内容"
 curl -s "$BASE/download?camera_id=camA&segment_no=1" -o "$TMP/dl.bin"
 cmp "$TMP/a.bin" "$TMP/dl.bin" && echo "下载内容与原片一致"
+
+if [ "${DEMO_IMPORT:-0}" = "1" ]; then
+  say "8) 外站录像盘接入（只读挂载 /imports）"
+  IMP="$(curl -s "$BASE/api/imports")"
+  echo "$IMP" | python3 -m json.tool
+  MANIFEST="$(echo "$IMP" | python3 -c 'import json,sys; print(json.load(sys.stdin)["manifests"][0])')"
+  ZONEFILE="$(echo "$IMP" | python3 -c 'import json,sys; print(json.load(sys.stdin)["zone_files"][0]["name"])')"
+  say "8a) 预览核对（$MANIFEST + $ZONEFILE 源区号 0）"
+  curl -s -X POST "$BASE/api/import/preview" -H 'Content-Type: application/json' \
+    -d "{\"manifest\":\"$MANIFEST\",\"zone_file\":\"$ZONEFILE\",\"source_zone\":0}" \
+    | python3 -m json.tool
+  say "8b) 确认整批接入并按号取回第一片"
+  curl -s -X POST "$BASE/api/import/commit" -H 'Content-Type: application/json' \
+    -d "{\"manifest\":\"$MANIFEST\",\"zone_file\":\"$ZONEFILE\",\"source_zone\":0}" \
+    | python3 -m json.tool
+  CAM="$(echo "$IMP" >/dev/null; curl -s "$BASE/api/state" \
+    | python3 -c 'import json,sys; s=[x for x in json.load(sys.stdin)["segments"] if x["imported"]][0]; print(s["camera_id"], s["segment_no"])')"
+  curl -s "$BASE/download?camera_id=${CAM% *}&segment_no=${CAM#* }" -o "$TMP/imp.bin"
+  echo "外站片取回字节数：$(wc -c < "$TMP/imp.bin")"
+fi

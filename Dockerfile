@@ -8,8 +8,10 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY app ./app
 
 ENV DATA_DIR=/data \
+    IMPORT_DIR=/imports \
     PORT=8000
-VOLUME ["/data"]
+RUN mkdir -p /imports
+VOLUME ["/data", "/imports"]
 EXPOSE 8000
 
 CMD ["python", "-m", "app.main"]

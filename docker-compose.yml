@@ -6,9 +6,11 @@ services:
       - "8000:8000"
     environment:
       DATA_DIR: /data
+      IMPORT_DIR: /imports
       PORT: "8000"
     volumes:
-      - archive-data:/data   # 原数据卷：重启容器后仍在，用于演示找回盘位并补登记
+      - archive-data:/data                 # 本机数据卷：重启容器后仍在，用于演示找回盘位并补登记
+      - ./imports:/imports:ro              # 外站录像盘：区文件 + 源站 /api/state JSON，只读挂载
     restart: unless-stopped
 
 volumes:

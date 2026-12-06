@@ -24,6 +24,8 @@
   .b-ok { background: #dafbe1; color: var(--ok); }
   .b-warn { background: #fff8c5; color: var(--warn); }
   .b-info { background: #ddf4ff; color: #0969da; }
+  .b-err { background: #ffebe9; color: var(--err); }
+  .badge { background: #eaeef2; color: var(--muted); }
   button { cursor: pointer; border: 1px solid var(--line); background: #f6f8fa; border-radius: 6px;
            padding: 4px 10px; font-size: 13px; }
   button:hover { background: #eaeef2; }
@@ -46,19 +48,38 @@
 <body>
 <header>
   <h1>录像归档联调页</h1>
-  <p>两个只追加区（zone0 / zone1）· 回执逐笔人工处置（投递 / 延迟 / 丢弃）· 登记后凭摄像头编号+片号取回原片</p>
+  <p>两个只追加区（zone0 / zone1）· 外站录像盘只读挂载接入 · 回执逐笔人工处置（投递 / 延迟 / 丢弃）· 登记后凭摄像头编号+片号取回原片</p>
 </header>
 <main>
   <div id="msg"></div>
 
   <section>
-    <h2>区状态<span class="hint">本地文件模拟，只从末尾追加</span></h2>
+    <h2>区状态<span class="hint">本地文件模拟，只从末尾追加；外站区文件只读挂载，不向其写入</span></h2>
     <div class="zones" id="zones"></div>
+  </section>
+
+  <section>
+    <h2>⓪ 外站录像盘接入<span class="hint">选挂载的区文件、源站 /api/state 清单和源区号；按偏移逐片核对长度与 SHA-256，任一失败整批拒绝</span></h2>
+    <form id="importForm">
+      <div class="row">
+        <label>清单 JSON
+          <select name="manifest" id="impManifest" required></select>
+        </label>
+        <label>外站区文件
+          <select name="zone_file" id="impZoneFile" required></select>
+        </label>
+        <label>源区号 <input name="source_zone" id="impSourceZone" required type="number" min="0" value="0" style="width:90px"></label>
+        <button type="submit" class="primary">预览核对</button>
+        <button type="button" id="importCommit" disabled>确认整批接入</button>
+        <span id="importMount" class="mono" style="color:#57606a;font-size:12px"></span>
+      </div>
+    </form>
+    <div id="importPreview" style="margin-top:10px"></div>
   </section>
 
   <div class="cols">
     <section>
-      <h2>① 上传录像片段<span class="hint">选区写入；同号同内容只写一次，同号不同内容报冲突</span></h2>
+      <h2>① 上传录像片段<span class="hint">选区写入；同号同内容只写一次，同号不同内容报冲突；接入期间与本批无关的片段照常上传</span></h2>
       <form id="uploadForm">
         <div class="row">
           <label>摄像头 <input name="camera_id" required placeholder="cam01" value="cam01"></label>
@@ -90,7 +111,7 @@
   </section>
 
   <section>
-    <h2>③ 片段登记簿<span class="hint">区号、偏移、长度以实际盘位为准；已落盘但回执丢失显示“待核实”</span></h2>
+    <h2>③ 片段登记簿<span class="hint">本机盘位 / 外站挂载分别标注；外站登记直接指向只读挂载区文件，挂载重启后仍可下载</span></h2>
     <div id="segments"></div>
   </section>
 </main>
@@ -119,11 +140,26 @@ async function api(url, opts) {
 async function refresh() {
   let st;
   try { st = await api('/api/state'); } catch (e) { return; }
-  const { zones, receipts, segments } = st.body;
+  const { zones, receipts, segments, imports } = st.body;
 
   $('zones').innerHTML = zones.map(z =>
     `<div class="zone-card"><b>zone${z.zone}</b> · 已追加 <span class="mono">${z.size}</span> 字节<br>
      <span class="mono" style="color:#57606a">${esc(z.path)}</span></div>`).join('');
+
+  // 外站挂载下拉（保留当前选择）
+  const sel = (id, opts, cur) => {
+    const el = $(id);
+    const prev = cur !== undefined ? cur : el.value;
+    el.innerHTML = opts.length
+      ? opts.map(o => `<option value="${esc(o)}"${o === prev ? ' selected' : ''}>${esc(o)}</option>`).join('')
+      : '<option value="">（挂载目录无此文件）</option>';
+  };
+  if (imports) {
+    sel('impManifest', imports.manifests);
+    sel('impZoneFile', imports.zone_files.map(z => z.name));
+    $('importMount').textContent = imports.enabled
+      ? `只读挂载：${imports.root}` : '外站挂载目录未配置或不存在';
+  }
 
   if (!receipts.length) {
     $('receipts').innerHTML = '<div class="empty">无待处置回执。上传片段后，回执会出现在这里等待处置。</div>';
@@ -149,11 +185,14 @@ async function refresh() {
     $('segments').innerHTML = '<div class="empty">登记簿为空。</div>';
   } else {
     $('segments').innerHTML = `<table><thead><tr>
-      <th>摄像头</th><th>片号</th><th>区号</th><th>偏移</th><th>长度</th><th>内容哈希</th><th>状态</th><th>操作</th>
+      <th>摄像头</th><th>片号</th><th>区号</th><th>偏移</th><th>长度</th><th>内容哈希</th><th>盘位</th><th>状态</th><th>操作</th>
       </tr></thead><tbody>${segments.map(s => `<tr>
         <td>${esc(s.camera_id)}</td><td>${s.segment_no}</td>
         <td>zone${s.zone}</td><td class="mono">${s.offset}</td><td class="mono">${s.length}</td>
         <td class="mono" title="${esc(s.sha256)}">${sha8(s.sha256)}</td>
+        <td>${s.imported
+              ? `<span class="badge b-info" title="${esc(s.location_path || '')}">外站挂载</span>`
+              : '<span class="badge">本机盘位</span>'}</td>
         <td>${s.status === 'registered'
               ? '<span class="badge b-ok">已登记</span>'
               : '<span class="badge b-warn">待核实</span>'}</td>
@@ -163,6 +202,72 @@ async function refresh() {
       </tr>`).join('')}</tbody></table>`;
   }
 }
+
+const decisionBadge = {
+  register: '<span class="badge b-info">待登记</span>',
+  reuse: '<span class="badge b-ok">沿用本机盘位</span>',
+  reject: '<span class="badge b-err">拒绝</span>',
+  skip: '<span class="badge b-warn">跳过</span>',
+};
+
+function renderImportPreview(p) {
+  const sum = `共 ${p.total} 片（候选 ${p.candidates}）：新登记 ${p.to_register} · 沿用本机 ${p.reusable} · 拒绝 ${p.rejected} · 跳过 ${p.skipped}`;
+  const head = p.accepted
+    ? `<div style="margin-bottom:8px"><span class="badge b-ok">核对通过，可整批接入</span> ${esc(sum)}</div>`
+    : `<div style="margin-bottom:8px"><span class="badge b-err">整批拒绝</span> ${esc(sum)}</div>`;
+  const rows = p.checks.map(c => `<tr>
+      <td>${esc(c.camera_id)}</td><td>${c.segment_no}</td>
+      <td>zone${c.zone}</td><td class="mono">${c.offset}</td><td class="mono">${c.length}</td>
+      <td class="mono" title="${esc(c.expected_sha256 || '')}">${sha8(c.expected_sha256 || '')}</td>
+      <td class="mono" title="${esc(c.actual_sha256 || '')}">${c.actual_sha256 ? sha8(c.actual_sha256) : '-'}</td>
+      <td>${decisionBadge[c.decision] || esc(c.decision)}</td>
+      <td style="white-space:normal">${esc(c.reason || '')}</td>
+    </tr>`).join('');
+  $('importPreview').innerHTML = `${head}<table><thead><tr>
+      <th>摄像头</th><th>片号</th><th>源区号</th><th>偏移</th><th>长度</th>
+      <th>清单哈希</th><th>实算哈希</th><th>结论</th><th>原因</th>
+      </tr></thead><tbody>${rows}</tbody></table>`;
+  $('importCommit').disabled = !p.accepted;
+}
+
+function importBody() {
+  return {
+    manifest: $('impManifest').value,
+    zone_file: $('impZoneFile').value,
+    source_zone: $('impSourceZone').value,
+  };
+}
+
+$('importForm').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const r = await api('/api/import/preview', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(importBody()) });
+  if (r.status >= 400) {
+    $('importCommit').disabled = true;
+    $('importPreview').innerHTML = '';
+    showMsg(`[${r.status}] ${r.body.message || '预览失败'}`, 'err');
+    return;
+  }
+  renderImportPreview(r.body);
+  showMsg(`[${r.status}] ${r.body.message}`, r.body.accepted ? 'ok' : 'err');
+});
+
+$('importCommit').addEventListener('click', async () => {
+  const r = await api('/api/import/commit', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(importBody()) });
+  if (r.status === 409) {
+    const reasons = (r.body.reasons || []).map(x => `· ${esc(x.camera_id || '')}/${x.segment_no == null ? '' : x.segment_no}：${esc(x.reason)}`).join('<br>');
+    showMsg(`[409] ${esc(r.body.message || '整批拒绝')}<br>${reasons}`, 'err');
+  } else if (r.status >= 400) {
+    showMsg(`[${r.status}] ${r.body.message || '接入失败'}`, 'err');
+  } else {
+    renderImportPreview(r.body);
+    showMsg(`[200] ${r.body.message}`, 'ok');
+    refresh();
+  }
+});
 
 async function act(writeId, action) {
   let r;
